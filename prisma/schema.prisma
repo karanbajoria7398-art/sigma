@@ -1,0 +1,81 @@
+// prisma/schema.prisma
+// Run: npx prisma db push   (creates tables)
+// Run: npx prisma generate  (generates TypeScript client)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── CITIES ──────────────────────────────────────────────────────────────────
+model City {
+  id          Int     @id @default(autoincrement())
+  name        String
+  country     String
+  countryCode String  @map("country_code")
+  population  Int
+  latitude    Float
+  longitude   Float
+  slug        String  @unique
+  timezone    String  @default("UTC")
+
+  snapshots   CityMetricSnapshot[]
+  rankings    RankingCache[]
+
+  @@index([slug])
+  @@index([countryCode])
+  @@map("cities")
+}
+
+// ─── METRICS ─────────────────────────────────────────────────────────────────
+model Metric {
+  id       Int    @id @default(autoincrement())
+  name     String @unique  // e.g. "temperature", "aqi", "rainfall"
+  label    String          // e.g. "Temperature", "Air Quality Index"
+  unit     String          // e.g. "°C", "AQI", "mm", "Mbps"
+  category String          // e.g. "weather", "air", "internet", "economy"
+
+  snapshots CityMetricSnapshot[]
+  rankings  RankingCache[]
+
+  @@map("metrics")
+}
+
+// ─── RAW DATA SNAPSHOTS ───────────────────────────────────────────────────────
+// Stores every data point fetched — enables historical charts
+model CityMetricSnapshot {
+  id          Int      @id @default(autoincrement())
+  cityId      Int      @map("city_id")
+  metricId    Int      @map("metric_id")
+  value       Float
+  recordedAt  DateTime @default(now()) @map("recorded_at")
+
+  city   City   @relation(fields: [cityId], references: [id])
+  metric Metric @relation(fields: [metricId], references: [id])
+
+  @@index([cityId, metricId, recordedAt])
+  @@index([metricId, recordedAt])
+  @@map("city_metric_snapshots")
+}
+
+// ─── RANKING CACHE ────────────────────────────────────────────────────────────
+// Pre-computed rankings — pages read from here, never recalculate live
+model RankingCache {
+  id          Int      @id @default(autoincrement())
+  metricId    Int      @map("metric_id")
+  cityId      Int      @map("city_id")
+  rank        Int
+  value       Float
+  rankingDate DateTime @map("ranking_date") @db.Date
+
+  city   City   @relation(fields: [cityId], references: [id])
+  metric Metric @relation(fields: [metricId], references: [id])
+
+  @@unique([metricId, rankingDate, rank])
+  @@index([metricId, rankingDate])
+  @@map("ranking_cache")
+}
